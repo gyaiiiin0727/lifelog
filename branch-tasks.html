@@ -3155,8 +3155,79 @@
 
   let pushTimer=null, pushing=false;
   // 書き込み回数を抑える：内容が変わった時だけ、しかも長めの間隔でまとめてアップ
+  // ---- 3方向マージ（11/29）：開きっぱなしの古いタブが、ほかの端末・セッションの書きこみを丸ごと消さないように ----
+  // base=前回クラウドと合わせた内容、local=このタブ、remote=いまのクラウド。このタブで変えたところだけを remote に重ねる。
+  function mgIndex(V){ const m=new Map(); (function w(n,pid,i){ m.set(n.id,{n,pid,i}); (n.children||[]).forEach((c,j)=>w(c,n.id,j)); })(V,null,0); return m; }
+  const mgV=st=>({id:"__V",children:[st.root].concat(st.thoughts||[])});
+  const mgJ=v=>JSON.stringify(v===undefined?null:v);
+  function mergeStates(baseS,localS,remoteS){
+    const VB=mgV(baseS), VL=mgV(localS), VR=mgV(remoteS);
+    const B=mgIndex(VB), L=mgIndex(VL); let R=mgIndex(VR);
+    // 1) このタブで消したノードを消す
+    for(const [id,b] of B){ if(id==="__V"||L.has(id)) continue; const r=R.get(id); if(!r) continue; const par=R.get(r.pid); if(par){ const k=par.n.children.indexOf(r.n); if(k>=0) par.n.children.splice(k,1); } }
+    R=mgIndex(VR);
+    // 2) このタブで書きかえた項目（children 以外）を重ねる
+    for(const [id,l] of L){ if(id==="__V") continue; const b=B.get(id), r=R.get(id); if(!b||!r) continue;
+      for(const k of new Set(Object.keys(l.n).concat(Object.keys(b.n)))){ if(k==="children") continue; if(mgJ(l.n[k])!==mgJ(b.n[k])) { if(l.n[k]===undefined) delete r.n[k]; else r.n[k]=JSON.parse(mgJ(l.n[k])); } } }
+    // 3) このタブで足した・移したノードを、同じ親の同じ位置へ
+    for(const [id,l] of L){ if(id==="__V") continue; const b=B.get(id); if(b&&b.pid===l.pid) continue;
+      const par=R.get(l.pid); if(!par) continue; let r=R.get(id), node;
+      if(r){ const op=R.get(r.pid); if(op){ const k=op.n.children.indexOf(r.n); if(k>=0) op.n.children.splice(k,1); } node=r.n; }
+      else { node=JSON.parse(JSON.stringify(Object.assign({},l.n,{children:[]}))); }
+      if(!Array.isArray(par.n.children)) par.n.children=[];
+      par.n.children.splice(Math.min(l.i,par.n.children.length),0,node); R=mgIndex(VR); }
+    // 4) root・thoughts 以外の項目（付せん・テーマ番号など）
+    for(const k of new Set(Object.keys(localS).concat(Object.keys(baseS)))){ if(k==="root"||k==="thoughts") continue; if(mgJ(localS[k])!==mgJ(baseS[k])) remoteS[k]=JSON.parse(mgJ(localS[k])); }
+    remoteS.root=VR.children[0]; remoteS.thoughts=VR.children.slice(1);
+    return remoteS;
+  }
+  // クラウドに送る前に、クラウドがこのタブの知らない間に変わっていないか確かめる。変わっていたらマージしてから送る。
+  async function doPush(){
+    const cur=localStorage.getItem(KEY)||""; if(cur===lastUploaded) return "same";
+    if(lastUploaded){
+      const d=await clApi("/api/sync/download"); const remote=d&&d.data&&d.data[KEY];
+      if(typeof remote==="string"&&remote&&remote!==lastUploaded){
+        let merged; try{ merged=JSON.stringify(mergeStates(JSON.parse(lastUploaded),JSON.parse(cur),JSON.parse(remote))); }catch(e){ merged=null; }
+        if(!merged) throw new Error("マージできませんでした");
+        if((localStorage.getItem(KEY)||"")!==cur) return "changed"; // マージ中にさらに編集された→次の回で
+        localStorage.setItem(KEY,merged); reloadFromStorage();
+        if(merged===remote){ lastUploaded=remote; if(d.syncedAt) localStorage.setItem(CL_AT,d.syncedAt); return "merged-nochange"; }
+      }
+    }
+    await clUpload(); return "uploaded";
+  }
   cloudPush=function(){ if(!clLoggedIn()) return; clearTimeout(pushTimer);
-    pushTimer=setTimeout(async()=>{ if(pushing) return; const cur=localStorage.getItem(KEY)||""; if(cur===lastUploaded) return; pushing=true; try{ await clUpload(); }catch(e){} pushing=false; },15000); };
+    pushTimer=setTimeout(async()=>{ if(pushing) return; pushing=true; try{ await doPush(); }catch(e){} pushing=false; },15000); };
+  // 画面に戻ってきたとき：送っていない編集がなければ、クラウドの最新を読みこみ直す（スマホで開きっぱなしのタブ対策）
+  let hiddenAt=0;
+  document.addEventListener("visibilitychange",async()=>{
+    if(document.hidden){ hiddenAt=Date.now(); return; }
+    if(!clLoggedIn()||Date.now()-hiddenAt<30000||pushing) return;
+    const cur=localStorage.getItem(KEY)||"";
+    try{ if(cur!==lastUploaded){ clearTimeout(pushTimer); pushing=true; try{ await doPush(); } finally{ pushing=false; } }
+      else { const d=await clApi("/api/sync/download"); const remote=d&&d.data&&d.data[KEY];
+        if(typeof remote==="string"&&remote&&remote!==lastUploaded&&(localStorage.getItem(KEY)||"")===cur){ localStorage.setItem(KEY,remote); lastUploaded=remote; if(d.syncedAt) localStorage.setItem(CL_AT,d.syncedAt); reloadFromStorage(); } } }catch(e){}
+  });
+  // ---- 外のセッション（Claude）用の書き込み口（11/29）----
+  // 使い方： await branchWrite(st=>{ ...st を書きかえる... }, ["確かめたい文字", ...])
+  // 中で：このタブの未送信分を先に送る → クラウドの最新を読む → fn で書きかえ → 送る → 読み直して文字が入っているか確かめる
+  let initialPull=Promise.resolve();
+  window.branchWrite=async function(fn,checks){
+    if(!clLoggedIn()) throw new Error("クラウドにログインしていません");
+    await initialPull.catch(()=>{});
+    clearTimeout(pushTimer); for(let i=0;pushing&&i<120;i++) await new Promise(z=>setTimeout(z,250));
+    pushing=true;
+    try{
+      await doPush();
+      const d=await clApi("/api/sync/download"); const remote=d&&d.data&&d.data[KEY]; if(typeof remote!=="string"||!remote) throw new Error("クラウドが空です");
+      const st=JSON.parse(remote); const ret=await fn(st); const js=JSON.stringify(st);
+      localStorage.setItem(KEY,js); lastUploaded=remote; const up=await clUpload(); reloadFromStorage();
+      const v=await clApi("/api/sync/download"); const got=v&&v.data&&v.data[KEY]||"";
+      const missing=(checks||[]).filter(c=>!got.includes(c));
+      return {ok:got===js&&!missing.length, syncedAt:up.syncedAt, sameAsSent:got===js, missing, ret};
+    } finally { pushing=false; }
+  };
+  window.branchRead=async function(){ const d=await clApi("/api/sync/download"); return JSON.parse(d.data[KEY]); };
 
   let clMode="login";
   function renderCloud(){
@@ -3168,7 +3239,7 @@
         <div class="cl-actions"><button class="btn primary" id="cl-syncnow">今すぐ同期</button><button class="btn" id="cl-logout">ログアウト</button></div>
         <div class="cl-err" id="cl-err"></div>
         <div class="cl-note">変更は自動でクラウドに保存され、別の端末で開くと最新が読み込まれます。<br><b>注意:</b> Dayce本体とは<b>別のメール</b>で使ってください（データが混ざらないように）。</div>`;
-      $("#cl-syncnow").onclick=async()=>{ const e=$("#cl-err"); e.textContent=""; try{ await clUpload(); await clDownload(); reloadFromStorage(); renderCloud(); toast("同期しました"); }catch(err){ e.textContent=err.message; } };
+      $("#cl-syncnow").onclick=async()=>{ const e=$("#cl-err"); e.textContent=""; try{ clearTimeout(pushTimer); pushing=true; try{ await doPush(); } finally{ pushing=false; } await clDownload(); reloadFromStorage(); renderCloud(); toast("同期しました"); }catch(err){ e.textContent=err.message; } };
       $("#cl-logout").onclick=()=>{ clLogout(); setCloudBtn(); renderCloud(); };
     } else {
       const reg=(clMode==="register");
@@ -3196,6 +3267,6 @@
 
   setView("map");
   setCloudBtn();
-  if(clLoggedIn()){ clDownload().then(got=>{ if(got) reloadFromStorage(); }).catch(()=>{}); }
+  if(clLoggedIn()){ initialPull=clDownload().then(got=>{ if(got) reloadFromStorage(); }).catch(()=>{}); }
 })();
 </script>
