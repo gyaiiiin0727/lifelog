@@ -315,6 +315,7 @@ function render(){
     h+=`<h2>投稿カレンダー</h2><div class="yt">`;
     ytm.children.filter(ch=>!LB0.test(ch.text||"")).forEach(ch=>{ const L=(ch.children||[]).map(k=>{const m=String(k.text||"").match(LB0);return m?{l:m[1],b:m[2]}:{l:"",b:k.text||""}});
       const posted=new Set(lst(L,"出した")), sched=new Set(lst(L,"予約"));
+      { const tl=(L.find(x=>x.l==="タスク")||{}).b; if(tl){ let tn=null; (function tw(n){ for(const c of n.children||[]){ if(tn) return; if(c.type==="task"&&String(c.text||"").startsWith(tl)) tn=c; else tw(c);} })(s.root); if(tn) (tn.doneDates||[]).forEach(d=>posted.add(d)); } }
       const rdy=(L.find(x=>x.l==="準備")||{}).b||""; const rn=(rdy.match(/\d+/)||["0"])[0]; const rl=rdy.replace(/\d+\s*本?/,"").trim()||"準備OK";
       let cells="", monthN=0;
       for(let d=1;d<=dim;d++){ const dt=new Date(Y,M,d), k=ymd(dt), wd=dt.getDay();
