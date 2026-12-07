@@ -738,6 +738,32 @@
     .canvas { zoom:1 !important; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+  /* ==== 12/8 見た目の整理（AIっぽさを減らす9ポイント・黒のまま） ==== */
+  /* ③④ 上のアイコンだけのボタンは「…」にまとめる（パソコンでも） */
+  #btn-help, #btn-import, #btn-export, #btn-sticky, #btn-tidy, #btn-image, #btn-ext { display:none !important; }
+  #btn-more { display:inline-flex !important; }
+  /* ② 光：色丸のぼかしの輪をやめる */
+  .ol-head .ol-hdot { width:10px; height:10px; box-shadow:none; }
+  /* ⑥ 文字：極太をやめる・行間を広く */
+  .ol-head h3, .ol-htitle { font-weight:700; }
+  .ol-row.group .ol-text { font-weight:700; }
+  .ol-text { line-height:1.6; }
+  /* ⑤④ 数字：枠のバッジをやめて「のこり◯件」と文字で */
+  .ol-head .ol-prog { background:none; border:0; padding:0; font-size:12.5px; font-weight:500; color:var(--muted); }
+  /* ④ 期限：小さいバッジをやめて文字に。今日・遅れだけ色 */
+  .due-chip { background:none !important; border:0 !important; padding:0 !important; font-size:12px; font-weight:500; color:var(--muted); }
+  .due-chip::before { content:"期限 "; }
+  .due-chip.today { color:var(--accent); font-weight:700; }
+  .due-chip.overdue { color:var(--danger); font-weight:700; }
+  .due-chip.done { color:var(--faint); }
+  /* ⑧ カード：タスク一覧の囲み枠と影をなくす */
+  .ol-card { background:transparent; border:0; box-shadow:none; border-radius:0; padding:0 0 4px; }
+  /* ⑦ 余白：8の倍数にそろえる */
+  .ol-head { gap:8px; margin:0 0 8px; }
+  .ol-row { gap:8px; padding:8px 16px; }
+  .dash-section { margin-bottom:24px; }
+  .ol-add { margin:4px 16px 8px; }
+  .ol-chips .cadence-chip { background:none !important; border:0 !important; padding:0 !important; font-size:12px; font-weight:500; color:var(--muted) !important; }
 </style>
 
 <div class="topbar">
@@ -1999,7 +2025,7 @@
     const isIdea=node.type==="idea";
     const isTask=node.type==="task"&&!isIdea, isGoal=node.type==="goal", isMemo=node.type==="memo";
     const done=isTask&&isDone(node);
-    const kids=node.children.length, folded=kids&&olIsFold(node.id);
+    const kids=(olIsThink()?node.children:node.children.filter(c=>c.type!=="memo")).length, folded=kids&&olIsFold(node.id);
     const cls=(isIdea?`idea${node.priority?" pri":""}`:isTask?`task ${done?"done":""} ${node.priority?"pri":""}`:isGoal?"goal":isMemo?"note":"group")+(folded?" folded":"");
     const caret=kids
       ? `<button class="ol-caret ${folded?"closed":""}" data-role="olfold" title="${folded?"開く":"畳む"}">${ICON.chevron}</button>`
@@ -2059,9 +2085,9 @@
     html+=`<button class="ol-foldall" data-role="olfoldall">${ICON.chevron}<span>${anyOpen?"すべて畳む":"すべて開く"}</span></button>`;
     R.children.forEach(branch=>{
       const col=branch.color||accent; const bFold=olIsFold(branch.id);
-      const prog=think?`${countIn(branch)}件`:(()=>{ const pr=countTasksIn(branch); return `${pr.done}/${pr.total}`; })();
+      const prog=think?`${countIn(branch)}件`:(()=>{ const pr=countTasksIn(branch); const left=pr.total-pr.done; return left?`のこり ${left}件`:`ぜんぶ完了`; })();
       let rows=""; (function walk(node,depth){ if(olIsFold(node.id)) return;
-        for(const k of node.children){ rows+=olRow(k,depth,col); walk(k,depth+1); } })(branch,0);
+        for(const k of node.children){ if(!think&&k.type==="memo") continue; /* 12/8 タスク画面ではメモを出さない（マップで見られる） */ rows+=olRow(k,depth,col); walk(k,depth+1); } })(branch,0);
       const body=bFold?"":`<div class="dash-card ol-card">${rows}
             <button class="ol-add" data-role="oladd" data-parent="${branch.id}">${ICON.plus}<span>${childLabel}</span></button>
           </div>`;
