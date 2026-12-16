@@ -96,6 +96,16 @@ svg text{fill:var(--ink2);font-size:12px}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--ink2);margin-top:8px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .tip{position:absolute;pointer-events:none;background:var(--card2);border-radius:10px;padding:8px 10px;font-size:13px;display:none;z-index:5;min-width:140px;box-shadow:0 4px 16px rgba(0,0,0,.12)}
+/* 体重とお金の記録 */
+.rec .big{font-size:26px;font-weight:800;line-height:1.2}
+.rec .big small{font-size:14px;font-weight:600;color:var(--ink2);margin-left:4px}
+.rec .meta{font-size:13px;color:var(--ink2);margin:2px 0 8px}
+.rec .meta .up{color:var(--red)} .rec .meta .dn{color:var(--grn)}
+.rec .catrow{display:grid;grid-template-columns:4.5em 1fr 6.5em;gap:8px;align-items:center;font-size:14px;padding:4px 0}
+.rec .catrow .bar{height:10px;border-radius:5px;background:var(--bar-empty);overflow:hidden}
+.rec .catrow .bar i{display:block;height:100%;border-radius:5px}
+.rec .catrow .v{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.rec h3{font-size:14px;font-weight:600;color:var(--ink2);margin:14px 0 4px}
 .habits{overflow-x:auto}
 .habit{display:grid;grid-template-columns:minmax(150px,1.2fr) 3fr;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--grid)}
 .habit:first-child{border-top:0}
@@ -328,6 +338,8 @@ function render(){
         <div class="ytf"><span>今月 <b>${monthN}</b> 日出した</span><span>連続 <b>${st}</b> 日</span>${free?`<span class="${free===T?"warn":""}">次の空き <b>${free===T?"今日":mdw(free)}</b></span>`:""}</div></div>`; });
     h+=`</div>`;
   }
+  // ★ 体重とお金の記録（memo「記録（体重）」「記録（お金）」の子を読む）
+  h+=`<h2>体重とお金の記録</h2><div class="two rec"><div class="card chartbox" id="recw"></div><div class="card chartbox" id="recm"></div></div>`;
   h+=`<details class="more" ${localStorage.getItem("branch.dash.more")==="1"?"open":""}><summary>ぜんぶの状況を見る</summary>`;
   // ⓪ 状況ボード：テーマ（大分類）ごとに、大きなトピックの状態を並べる
   // ブランチの「状況：…」メモを読む。子が「ラベル：本文」だけ＝トピック1つ。
@@ -435,6 +447,7 @@ function render(){
   const mo=document.querySelector("details.more"); if(mo) mo.ontoggle=()=>{ try{localStorage.setItem("branch.dash.more",mo.open?"1":"0");}catch(e){} if(mo.open&&!window.__rd){window.__rd=1;render();} };
 
   drawChart(dayKeys,perDay,cats);
+  drawRecords(s,now);
   // 習慣
   const hk=[]; for(let i=13;i>=0;i--) hk.push(addDays(now,-i));
   let hh=`<div class="habit"><div></div><div class="dlabels">${hk.map(d=>`<span>${d.getDate()}</span>`).join("")}</div></div>`;
@@ -473,6 +486,78 @@ function drawChart(keys,perDay,cats){
       tip.innerHTML=`<b>${mdw(k)}　${tot[i]}件</b>`+cats.filter(c=>perDay[k][c.id]).map(c=>`<div><span class="dot" style="display:inline-block;width:10px;height:10px;background:${c.color}"></span> ${esc(c.name)} ${perDay[k][c.id]}</div>`).join("");
       tip.style.display="block"; const bx=box.getBoundingClientRect(); let lx=e.clientX-bx.left+12; if(lx>bx.width-170) lx-=190; tip.style.left=lx+"px"; tip.style.top="10px"; };
     r.addEventListener("mousemove",show); r.addEventListener("touchstart",e=>show(e.touches[0]),{passive:true}); r.addEventListener("mouseleave",()=>tip.style.display="none"); });
+}
+
+// 体重とお金の記録：子メモ「M/D：65.2kg」「M/D：食事 9,599円（メモ）」を読んでグラフにする
+const REC_CATS=[["食事","var(--acc)"],["交通","var(--blu)"],["買い物","var(--grn)"],["仕事","var(--yel)"],["その他","var(--neu)"]];
+function recFind(s,name){ let hit=null; (function fw(n){ for(const c of n.children||[]){ if(hit) return; if(String(c.text||"").trim()===name) hit=c; else fw(c);} })(s.root); return hit; }
+function recDate(m,d,now){ // 年は書かないので、今日より先になる日付は去年とみなす
+  let y=now.getFullYear(); const x=new Date(y,m-1,d); if(x-now>2*864e5) y--; return ymd(new Date(y,m-1,d)); }
+function parseRecords(s,now){
+  const w={}, money=[];
+  const wn=recFind(s,"記録（体重）"), mn=recFind(s,"記録（お金）");
+  (wn&&wn.children||[]).forEach(c=>{ const t=String(c.text||"").replace(/[０-９．]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0));
+    const m=t.match(/^\s*(\d{1,2})\/(\d{1,2})\s*[：:]\s*(\d{2,3}(?:\.\d+)?)\s*(?:kg|ｋｇ|キロ)?/i); if(!m) return;
+    const k=recDate(+m[1],+m[2],now); w[k]=+m[3]; }); // 同じ日に2つあれば後のほう
+  (mn&&mn.children||[]).forEach(c=>{ const t=String(c.text||"").replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0));
+    const m=t.match(/^\s*(\d{1,2})\/(\d{1,2})\s*[：:]\s*(\S+?)\s*([\d,]+)\s*円\s*(?:[（(](.*)[）)])?/); if(!m) return;
+    const amt=+m[4].replace(/,/g,""); if(!amt) return;
+    const cat=REC_CATS.some(x=>x[0]===m[3])?m[3]:"その他";
+    money.push({d:recDate(+m[1],+m[2],now),cat,amt,note:m[5]||""}); });
+  return {w,money,hasW:!!wn,hasM:!!mn};
+}
+const yen=n=>n.toLocaleString("ja-JP")+"円";
+function recTip(box,hits,html){ const tip=box.querySelector(".tip");
+  hits.forEach(r=>{ const show=e=>{ tip.innerHTML=html(+r.dataset.i); tip.style.display="block"; const bx=box.getBoundingClientRect(); let lx=e.clientX-bx.left+12; if(lx>bx.width-170) lx-=190; tip.style.left=Math.max(4,lx)+"px"; tip.style.top="10px"; };
+    r.addEventListener("mousemove",show); r.addEventListener("touchstart",e=>show(e.touches[0]),{passive:true}); r.addEventListener("mouseleave",()=>tip.style.display="none"); }); }
+function drawRecords(s,now){
+  const R=parseRecords(s,now), DAYS=30, keys=[]; for(let i=DAYS-1;i>=0;i--) keys.push(ymd(addDays(now,-i)));
+  const T=ymd(now), H=180, pl=40, pb=24, pt=12;
+  const xlab=(i,x,W)=>{ const L=keys.length-1; if(i!==L&&(i%7!==1||i>L-4)) return ""; const d=new Date(keys[i]+"T00:00"); return `<text x="${i===L?W-2:x}" y="${H-6}" text-anchor="${i===L?"end":"middle"}">${d.getMonth()+1}/${d.getDate()}</text>`; };
+  // 体重
+  { const box=$("#recw"); if(box){ const W=Math.max(280,box.clientWidth-32), bw=(W-pl)/DAYS, cx=i=>pl+i*bw+bw/2;
+    const all=Object.keys(R.w).sort(), pts=keys.map((k,i)=>R.w[k]!=null?{i,k,v:R.w[k]}:null).filter(Boolean);
+    let head=`<div class="sub">体重（30日）</div>`;
+    if(!all.length){ box.innerHTML=head+`<div class="empty">まだ記録がありません。チャットか時計で「体重 65.2」と送ると、ここに線が出ます。</div>`; }
+    else{ const lastK=all[all.length-1], last=R.w[lastK];
+      const first=pts.length?pts[0]:null, diff=first&&pts.length>1?+(pts[pts.length-1].v-first.v).toFixed(1):null;
+      head+=`<div class="big">${last.toFixed(1)}<small>kg</small></div><div class="meta">${lastK===T?"今日":mdw(lastK)}の記録${diff!=null?`　30日で <span class="${diff>0?"up":diff<0?"dn":""}">${diff>0?"+":""}${diff.toFixed(1)}kg</span>`:""}</div>`;
+      let g="";
+      if(pts.length){ const vs=pts.map(p=>p.v); let lo=Math.floor(Math.min(...vs)-0.5), hi=Math.ceil(Math.max(...vs)+0.5); if(hi-lo<2){ hi=lo+2; }
+        const step=hi-lo>8?2:hi-lo>4?1:0.5, y=v=>pt+(H-pt-pb)*(1-(v-lo)/(hi-lo));
+        for(let v=lo;v<=hi+1e-9;v+=step) g+=`<line x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end">${+v.toFixed(1)}</text>`;
+        keys.forEach((k,i)=>{ g+=xlab(i,cx(i),W); });
+        if(pts.length>1) g+=`<polyline fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p=>cx(p.i).toFixed(1)+","+y(p.v).toFixed(1)).join(" ")}"/>`;
+        pts.forEach(p=>{ g+=`<circle cx="${cx(p.i)}" cy="${y(p.v)}" r="${pts.length>12?3:4}" fill="var(--acc)" stroke="var(--card)" stroke-width="1.5"/>`; });
+        if(pts.length===1) g+=`<text x="${Math.min(W-30,cx(pts[0].i)+8)}" y="${y(pts[0].v)-8}" text-anchor="${cx(pts[0].i)>W-60?"end":"start"}">${pts[0].v.toFixed(1)}</text>`;
+        pts.forEach((p,j)=>{ g+=`<rect class="hit" data-i="${j}" x="${pl+p.i*bw}" y="${pt}" width="${bw}" height="${H-pt-pb}" fill="transparent"/>`; });
+        box.innerHTML=head+`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="30日の体重">${g}</svg><div class="tip"></div>`;
+        recTip(box,box.querySelectorAll(".hit"),j=>`<b>${mdw(pts[j].k)}</b><div>${pts[j].v.toFixed(1)}kg</div>`);
+      } else box.innerHTML=head+`<div class="empty">この30日の記録はありません。</div>`;
+    } } }
+  // お金
+  { const box=$("#recm"); if(box){ const W=Math.max(280,box.clientWidth-32), bw=(W-pl)/DAYS;
+    const per={}; keys.forEach(k=>per[k]={sum:0,items:[]}); R.money.forEach(o=>{ if(per[o.d]){ per[o.d].sum+=o.amt; per[o.d].items.push(o);} });
+    const ym=T.slice(0,7), mon=R.money.filter(o=>o.d.slice(0,7)===ym), monSum=mon.reduce((a,o)=>a+o.amt,0);
+    const byCat=REC_CATS.map(([n,col])=>({n,col,v:mon.filter(o=>o.cat===n).reduce((a,o)=>a+o.amt,0)}));
+    let head=`<div class="sub">使ったお金</div>`;
+    if(!R.money.length){ box.innerHTML=head+`<div class="empty">まだ記録がありません。チャットか時計で「お金 食事 980」と送ると、ここに棒が出ます。</div>`; }
+    else{ head+=`<div class="big">${monSum.toLocaleString("ja-JP")}<small>円</small></div><div class="meta">${now.getMonth()+1}月の合計（${mon.length}件）　今日 ${yen(per[T].sum)}</div>`;
+      const tot=keys.map(k=>per[k].sum), max=Math.max(1000,...tot);
+      const raw=max/4, mag=Math.pow(10,Math.floor(Math.log10(raw))), step=[1,2,5,10].map(m=>m*mag).find(v=>v>=raw), top=Math.ceil(max/step)*step;
+      const y=v=>pt+(H-pt-pb)*(1-v/top), lab=v=>v>=10000?(v/10000)+"万":v>=1000?(v/1000)+"千":String(v);
+      let g="";
+      for(let v=0;v<=top;v+=step) g+=`<line x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="${v?1:2}"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end">${lab(v)}</text>`;
+      keys.forEach((k,i)=>{ const x=pl+i*bw+bw*0.15, w=bw*0.7, v=tot[i];
+        if(v){ const y1=y(v); g+=`<rect x="${x}" y="${y1}" width="${w}" height="${Math.max(2,y(0)-y1-1)}" rx="2" fill="var(--acc)"/>`; }
+        g+=xlab(i,x+w/2,W);
+        g+=`<rect class="hit" data-i="${i}" x="${pl+i*bw}" y="${pt}" width="${bw}" height="${H-pt-pb}" fill="transparent"/>`; });
+      let cb=`<h3>${now.getMonth()+1}月の分類ごと</h3>`;
+      if(!monSum) cb+=`<div class="empty">今月の記録はまだありません。</div>`;
+      else cb+=byCat.map(c=>`<div class="catrow"><span><span class="dot" style="display:inline-block;vertical-align:-1px;background:${c.col}"></span> ${c.n}</span><span class="bar"><i style="width:${(c.v/monSum*100).toFixed(1)}%;background:${c.col}"></i></span><span class="v">${c.v?yen(c.v):"—"}</span></div>`).join("");
+      box.innerHTML=head+`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="30日の使ったお金">${g}</svg>`+cb+`<div class="tip"></div>`;
+      recTip(box,box.querySelectorAll(".hit"),i=>{ const p=per[keys[i]]; return `<b>${mdw(keys[i])}　${yen(p.sum)}</b>`+p.items.map(o=>`<div>${esc(o.cat)} ${yen(o.amt)}${o.note?`（${esc(o.note)}）`:""}</div>`).join(""); });
+    } } }
 }
 
 async function boot(full){ if(full){ $("#reload").textContent="読み込み中…"; } render(); if(await pull()) render(); $("#reload").textContent="最新にする"; }
