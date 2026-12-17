@@ -105,6 +105,13 @@ svg text{fill:var(--ink2);font-size:12px}
 .rec .catrow .bar{height:10px;border-radius:5px;background:var(--bar-empty);overflow:hidden}
 .rec .catrow .bar i{display:block;height:100%;border-radius:5px}
 .rec .catrow .v{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.rec details.catd>summary{list-style:none;cursor:pointer}
+.rec details.catd>summary::-webkit-details-marker{display:none}
+.rec details.catd>summary>span:first-child::after{content:" ›";color:var(--ink2);display:inline-block;transition:transform .15s}
+.rec details.catd[open]>summary>span:first-child::after{transform:rotate(90deg)}
+.rec .catdet{display:grid;grid-template-columns:1fr auto 6.5em;gap:8px;font-size:13px;padding:3px 0 3px 1.4em;color:var(--ink2);border-top:1px solid var(--grid)}
+.rec .catdet .d{font-size:12px} .rec .catdet .v{text-align:right;font-variant-numeric:tabular-nums}
+.rec .hint{font-size:12px;color:var(--ink2);margin-top:6px}
 .rec h3{font-size:14px;font-weight:600;color:var(--ink2);margin:14px 0 4px}
 .habits{overflow-x:auto}
 .habit{display:grid;grid-template-columns:minmax(150px,1.2fr) 3fr;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--grid)}
@@ -549,14 +556,18 @@ function drawRecords(s,now){
       let g="";
       for(let v=0;v<=top;v+=step) g+=`<line x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="${v?1:2}"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end">${lab(v)}</text>`;
       keys.forEach((k,i)=>{ const x=pl+i*bw+bw*0.15, w=bw*0.7, v=tot[i];
-        if(v){ const y1=y(v); g+=`<rect x="${x}" y="${y1}" width="${w}" height="${Math.max(2,y(0)-y1-1)}" rx="2" fill="var(--acc)"/>`; }
+        if(v){ let acc=0; REC_CATS.forEach(([n,col])=>{ const cv=per[k].items.filter(o=>o.cat===n).reduce((a,o)=>a+o.amt,0); if(!cv) return; const y1=y(acc+cv), y0=y(acc); g+=`<rect x="${x}" y="${y1}" width="${w}" height="${Math.max(2,y0-y1-1)}" rx="2" fill="${col}"/>`; acc+=cv; }); }
         g+=xlab(i,x+w/2,W);
         g+=`<rect class="hit" data-i="${i}" x="${pl+i*bw}" y="${pt}" width="${bw}" height="${H-pt-pb}" fill="transparent"/>`; });
       let cb=`<h3>${now.getMonth()+1}月の分類ごと</h3>`;
       if(!monSum) cb+=`<div class="empty">今月の記録はまだありません。</div>`;
-      else cb+=byCat.map(c=>`<div class="catrow"><span><span class="dot" style="display:inline-block;vertical-align:-1px;background:${c.col}"></span> ${c.n}</span><span class="bar"><i style="width:${(c.v/monSum*100).toFixed(1)}%;background:${c.col}"></i></span><span class="v">${c.v?yen(c.v):"—"}</span></div>`).join("");
+      else cb+=byCat.map(c=>{ const row=`<span><span class="dot" style="display:inline-block;vertical-align:-1px;background:${c.col}"></span> ${c.n}</span><span class="bar"><i style="width:${(c.v/monSum*100).toFixed(1)}%;background:${c.col}"></i></span><span class="v">${c.v?yen(c.v):"—"}</span>`;
+        if(!c.v) return `<div class="catrow">${row}</div>`;
+        const g2={}; mon.filter(o=>o.cat===c.n).forEach(o=>{ const key=o.note||"（メモなし）"; (g2[key]=g2[key]||{v:0,n:0,days:[]}); g2[key].v+=o.amt; g2[key].n++; g2[key].days.push(md(o.d)); });
+        const list=Object.entries(g2).sort((a,b)=>b[1].v-a[1].v).map(([nm,o])=>`<div class="catdet"><span>${esc(nm)}${o.n>1?` <small>×${o.n}</small>`:""}</span><span class="d">${[...new Set(o.days)].join(" ")}</span><span class="v">${yen(o.v)}</span></div>`).join("");
+        return `<details class="catd"><summary class="catrow">${row}</summary>${list}</details>`; }).join("")+`<div class="hint">分類を押すと、中身（記録の（）の中）が見られます</div>`;
       box.innerHTML=head+`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="30日の使ったお金">${g}</svg>`+cb+`<div class="tip"></div>`;
-      recTip(box,box.querySelectorAll(".hit"),i=>{ const p=per[keys[i]]; return `<b>${mdw(keys[i])}　${yen(p.sum)}</b>`+p.items.map(o=>`<div>${esc(o.cat)} ${yen(o.amt)}${o.note?`（${esc(o.note)}）`:""}</div>`).join(""); });
+      recTip(box,box.querySelectorAll(".hit"),i=>{ const p=per[keys[i]]; return `<b>${mdw(keys[i])}　${yen(p.sum)}</b>`+p.items.map(o=>`<div><span class="dot" style="display:inline-block;width:10px;height:10px;background:${(REC_CATS.find(c=>c[0]===o.cat)||[])[1]}"></span> ${esc(o.cat)} ${yen(o.amt)}${o.note?`（${esc(o.note)}）`:""}</div>`).join(""); });
     } } }
 }
 
